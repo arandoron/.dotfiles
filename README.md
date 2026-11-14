@@ -11,6 +11,7 @@ Various configuration files.
 - [ideavim](https://github.com/JetBrains/ideavim) LazyVim keybinds for IntelliJ (based on [this config](https://github.com/cufarvid/lazy-idea))
 - [keyd](https://github.com/rvaiya/keyd) keyboard remappings
 - [kitty](https://github.com/kovidgoyal/kitty) config
+- [opencode](https://opencode.ai/) global config and instructions
 - [rclone](https://github.com/rclone/rclone) config example
 - [rofi](https://github.com/davatorium/rofi) config
 - [tmux](https://github.com/tmux/tmux) config
