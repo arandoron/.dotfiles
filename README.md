@@ -14,6 +14,7 @@ Various configuration files.
 - [opencode](https://opencode.ai/) global config and instructions
 - [rclone](https://github.com/rclone/rclone) config example
 - [rofi](https://github.com/davatorium/rofi) config
+- [sioyek](https://sioyek.info) config
 - [tmux](https://github.com/tmux/tmux) config
 - utility scripts
 - vim ([Neovim](https://neovim.io)) config
