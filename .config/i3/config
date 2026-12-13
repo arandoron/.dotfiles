@@ -247,7 +247,10 @@ exec --no-startup-id ~/.config/i3/scripts/i3-battery-popup.sh -n -D -L 20 -l 5 -
 
 # setup workspaces and monitors
 bindsym $mod+Shift+m exec --no-startup-id ~/.config/i3/scripts/home-setup.sh
-bindsym $mod+shift+d exec --no-startup-id ~/.config/i3/scripts/laptop-setup.sh
+bindsym $mod+Shift+d exec --no-startup-id ~/.config/i3/scripts/laptop-setup.sh
 
 # rofi calculator
 bindsym $mod+c exec --no-startup-id =
+
+# dictionary
+bindsym $mod+Shift+w exec --no-startup-id ~/.config/scripts/dict
