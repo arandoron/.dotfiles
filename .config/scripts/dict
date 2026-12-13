@@ -20,9 +20,7 @@ DEFINITIONS_URL = "https://api.dictionaryapi.dev/api/v2/entries/en/"
 DATAMUSE_URL = "https://api.datamuse.com/words"
 WIKTIONARY_URL = "https://en.wiktionary.org/w/api.php"
 
-CACHE_DIR = (
-    Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "rofi-dict"
-)
+CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "dict"
 
 POS_LABELS = {
     "noun": "n.",
@@ -409,6 +407,8 @@ def run_rofi(
         "Control+Tab",
         "-theme-str",
         theme,
+        "-scroll-method",
+        "1",
     ]
     override = os.environ.get("ROFI_DICT_THEME_STR")
     if override:
