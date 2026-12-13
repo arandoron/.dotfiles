@@ -51,7 +51,7 @@ ENTRY_HINT = (
     "Enter copies the whole entry · Ctrl+Tab switches to reverse lookup · Esc closes"
 )
 REVERSE_HINT = (
-    "Enter copies the word · Alt+Return full entry · "
+    "Enter shows the dictionary entry · Alt+Return copies the word · "
     "Ctrl+Tab switches to word lookup · Esc closes"
 )
 
@@ -579,7 +579,7 @@ def reverse_loop(query, limit):
             return None
         if code == 12:
             return SWITCH
-        if code == 10 and choice in actions:
+        if code == 0 and choice in actions:
             word = actions[choice]
             try:
                 entry = load_entry(word)
@@ -595,7 +595,7 @@ def reverse_loop(query, limit):
             else:
                 notify("Dictionary", f"No definitions for {word}")
             continue
-        if code == 0 and choice in actions:
+        if code == 10 and choice in actions:
             word = actions[choice]
             if copy_to_clipboard(word):
                 notify("Dictionary", f"Copied “{word}”")
@@ -618,7 +618,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="dict",
         description="Look up words, or find words by meaning, in rofi.",
-        epilog="The full entry is shown; Enter copies it. Ctrl+Tab switches between word and reverse lookup. In reverse results, Alt+Return shows a word's entry.",
+        epilog="The full entry is shown; Enter copies it. Ctrl+Tab switches between word and reverse lookup. In reverse results, Enter opens the word's entry and Alt+Return copies the word.",
     )
     parser.add_argument(
         "word", nargs="*", help="word or meaning; omit to type one in rofi"
