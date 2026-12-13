@@ -10,7 +10,7 @@ Utility scripts.
 
 Dictionary using `rofi` for definitions, synonyms and etymology, plus reverse lookup by meaning.
 
-Copying uses `xclip`, `xsel` or `wl-copy`; notifications use `notify-send`.
+Copying uses `xclip` or `xsel`; notifications use `notify-send`.
 Lookups use the [Free Dictionary API](https://dictionaryapi.dev/), [Datamuse](https://www.datamuse.com/api/) and [Wiktionary](https://en.wiktionary.org/api/), and are cached in `~/.cache/rofi-dict`.
 
 Usage from the terminal:

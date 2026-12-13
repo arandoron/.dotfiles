@@ -432,17 +432,12 @@ def run_rofi(
 
 
 def copy_to_clipboard(text):
-    candidates = []
-    if os.environ.get("WAYLAND_DISPLAY") and shutil.which("wl-copy"):
-        candidates.append(["wl-copy"])
     for command in (
         ["xclip", "-selection", "clipboard"],
         ["xsel", "--clipboard", "--input"],
-        ["wl-copy"],
     ):
-        if shutil.which(command[0]) and command not in candidates:
-            candidates.append(command)
-    for command in candidates:
+        if not shutil.which(command[0]):
+            continue
         try:
             subprocess.run(
                 command,
@@ -476,10 +471,7 @@ def notify(summary, body):
 
 
 def selected_word():
-    commands = []
-    if os.environ.get("WAYLAND_DISPLAY"):
-        commands.append(["wl-paste", "--primary", "--no-newline"])
-    commands += [["xclip", "-o", "-selection", "primary"], ["xsel", "-o", "-p"]]
+    commands = [["xclip", "-o", "-selection", "primary"], ["xsel", "-o", "-p"]]
     for command in commands:
         if not shutil.which(command[0]):
             continue
