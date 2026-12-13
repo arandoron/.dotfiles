@@ -553,10 +553,11 @@ def reverse_loop(query, limit):
         return SWITCH if code == 12 else None
     rows = []
     actions = {}
+    word_width = max(len(word) for word, _, _ in results)
     for word, score, label in results:
-        display = f"{word}   ·   {score}%"
+        display = f"{word.ljust(word_width)}   {str(score) + '%':>4}"
         if label:
-            display += f"   ·   {label}"
+            display += f"   {label}"
         while display in actions:
             display += "\u200b"
         rows.append(display)
