@@ -1,0 +1,715 @@
+#!/usr/bin/env python3
+
+import argparse
+import hashlib
+import html
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import textwrap
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+
+DEFINITIONS_URL = "https://api.dictionaryapi.dev/api/v2/entries/en/"
+DATAMUSE_URL = "https://api.datamuse.com/words"
+WIKTIONARY_URL = "https://en.wiktionary.org/w/api.php"
+
+CACHE_DIR = (
+    Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "rofi-dict"
+)
+
+POS_LABELS = {
+    "noun": "n.",
+    "verb": "v.",
+    "adjective": "adj.",
+    "adverb": "adv.",
+    "pronoun": "pron.",
+    "preposition": "prep.",
+    "conjunction": "conj.",
+    "exclamation": "excl.",
+    "determiner": "det.",
+    "abbreviation": "abbr.",
+    "prefix": "pref.",
+    "suffix": "suff.",
+    "interjection": "interj.",
+    "article": "art.",
+    "numeral": "num.",
+    "symbol": "symb.",
+}
+
+TAG_LABELS = {"n": "n.", "v": "v.", "adj": "adj.", "adv": "adv.", "u": ""}
+
+SEARCH_THEME = "window { width: 56%; } listview { lines: 18; }"
+INPUT_THEME = "window { width: 34%; } listview { lines: 1; }"
+ENTRY_THEME = "window { width: 62%; } listview { lines: 24; }"
+
+ENTRY_HINT = (
+    "Enter copies the whole entry · Ctrl+Tab switches to reverse lookup · Esc closes"
+)
+REVERSE_HINT = (
+    "Enter copies the word · Alt+Return full entry · "
+    "Ctrl+Tab switches to word lookup · Esc closes"
+)
+
+SWITCH = "switch"
+
+
+class Offline(Exception):
+    pass
+
+
+@dataclass
+class Sense:
+    pos: str
+    text: str
+    examples: list[str] = field(default_factory=list)
+
+
+@dataclass
+class SynonymGroup:
+    pos: str
+    words: list[str] = field(default_factory=list)
+
+
+@dataclass
+class Entry:
+    word: str
+    phonetic: str = ""
+    senses: list[Sense] = field(default_factory=list)
+    synonyms: list[SynonymGroup] = field(default_factory=list)
+    origin: str = ""
+
+
+def rofi_path():
+    return os.environ.get("ROFI") or shutil.which("rofi")
+
+
+def fetch_json(url, params=None, timeout=12):
+    if params:
+        url = url + "?" + urllib.parse.urlencode(params)
+    request = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": "rofi-dict/1.0 (raymarch dictionary extension for rofi)"
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return None
+        raise Offline(f"the dictionary answered {error.code}") from error
+    except (OSError, ValueError) as error:
+        raise Offline("the dictionary is unreachable") from error
+
+
+def cache_file(kind, key):
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    return CACHE_DIR / f"{kind}-{hashlib.sha1(key.encode('utf-8')).hexdigest()}.json"
+
+
+def cached(kind, key, make):
+    if os.environ.get("ROFI_DICT_NO_CACHE") == "1":
+        return make()
+    path = None
+    try:
+        path = cache_file(kind, key)
+        with path.open(encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        pass
+    value = make()
+    if path is not None:
+        try:
+            temporary = path.with_suffix(".tmp")
+            with temporary.open("w", encoding="utf-8") as handle:
+                json.dump(value, handle, ensure_ascii=False)
+            temporary.replace(path)
+        except OSError:
+            pass
+    return value
+
+
+def clean_text(text):
+    return " ".join((text or "").split())
+
+
+def shorten(text, width=150):
+    text = clean_text(text)
+    return text if len(text) <= width else text[: width - 1].rstrip() + "…"
+
+
+def parse_definitions(word, data):
+    entry = Entry(word=word)
+    seen = set()
+    order = []
+    synonyms = {}
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        entry.word = clean_text(item.get("word")) or entry.word
+        if not entry.phonetic:
+            entry.phonetic = clean_text(item.get("phonetic"))
+            if not entry.phonetic:
+                entry.phonetic = next(
+                    (
+                        clean_text(p.get("text"))
+                        for p in item.get("phonetics") or []
+                        if p.get("text")
+                    ),
+                    "",
+                )
+        for meaning in item.get("meanings") or []:
+            pos = clean_text(meaning.get("partOfSpeech"))
+            if pos not in synonyms:
+                synonyms[pos] = []
+                order.append(pos)
+            for synonym in meaning.get("synonyms") or []:
+                add_synonym(synonyms[pos], synonym, entry.word)
+            for definition in meaning.get("definitions") or []:
+                text = clean_text(definition.get("definition"))
+                key = (pos, text.lower())
+                if text and key not in seen:
+                    seen.add(key)
+                    example = clean_text(definition.get("example"))
+                    entry.senses.append(Sense(pos, text, [example] if example else []))
+                for synonym in definition.get("synonyms") or []:
+                    add_synonym(synonyms[pos], synonym, entry.word)
+    entry.synonyms = [
+        SynonymGroup(pos, synonyms[pos]) for pos in order if synonyms[pos]
+    ]
+    return entry
+
+
+def add_synonym(words, synonym, word):
+    synonym = clean_text(synonym)
+    if not synonym or synonym.lower() == word.lower():
+        return
+    if synonym.lower() not in {existing.lower() for existing in words}:
+        words.append(synonym)
+
+
+def fetch_origin(word):
+    try:
+        data = fetch_json(
+            WIKTIONARY_URL,
+            {
+                "action": "query",
+                "prop": "extracts",
+                "explaintext": "1",
+                "exchars": "5000",
+                "redirects": "1",
+                "format": "json",
+                "titles": word,
+            },
+            timeout=6,
+        )
+    except Offline:
+        return ""
+    pages = (data or {}).get("query", {}).get("pages", {})
+    extract = next(iter(pages.values()), {}).get("extract", "") or ""
+    match = re.search(r"(?m)^==+\s*Etymology(?:\s+\d+)?\s*==+\s*$", extract)
+    if not match:
+        return ""
+    rest = extract[match.end() :]
+    following = re.search(r"(?m)^==+[^=\n]+==+\s*$", rest)
+    text = rest[: following.start()] if following else rest
+    text = re.sub(r"\[\d+\]", "", text)
+    text = re.sub(r"[\u200e\u200f]", "", text)
+    text = clean_text(text)
+    return text[:1200]
+
+
+def build_entry(word):
+    data = fetch_json(DEFINITIONS_URL + urllib.parse.quote(word, safe=""))
+    if data is None:
+        return {"missing": True}
+    entry = parse_definitions(word, data)
+    entry.origin = fetch_origin(entry.word or word)
+    return {
+        "missing": False,
+        "word": entry.word,
+        "phonetic": entry.phonetic,
+        "senses": [[sense.pos, sense.text, sense.examples] for sense in entry.senses],
+        "synonyms": [
+            {"pos": group.pos, "words": group.words} for group in entry.synonyms
+        ],
+        "origin": entry.origin,
+    }
+
+
+def load_entry(word):
+    key = word.strip().lower()
+    payload = cached("entry", key, lambda: build_entry(word.strip()))
+    if not payload or payload.get("missing"):
+        return None
+    entry = Entry(
+        word=payload.get("word", word),
+        phonetic=payload.get("phonetic", ""),
+        origin=payload.get("origin", ""),
+    )
+    entry.senses = [
+        Sense(sense[0], sense[1], list(sense[2]))
+        for sense in payload.get("senses") or []
+    ]
+    entry.synonyms = [
+        SynonymGroup(group["pos"], list(group["words"]))
+        for group in payload.get("synonyms") or []
+    ]
+    return entry
+
+
+def grouped_senses(entry):
+    groups = []
+    index = {}
+    for sense in entry.senses:
+        if sense.pos not in index:
+            index[sense.pos] = len(groups)
+            groups.append((sense.pos, []))
+        groups[index[sense.pos]][1].append(sense)
+    return groups
+
+
+def detail_lines(entry):
+    lines = [entry.word + (f"   {entry.phonetic}" if entry.phonetic else "")]
+    for pos, senses in grouped_senses(entry):
+        lines.append(" ")
+        lines.append(pos or "definition")
+        multiple = len(senses) > 1
+        for number, sense in enumerate(senses, start=1):
+            prefix = f"{number}. " if multiple else ""
+            lines.extend(
+                textwrap.wrap(
+                    prefix + sense.text,
+                    width=76,
+                    initial_indent="   ",
+                    subsequent_indent="      ",
+                )
+            )
+            for example in sense.examples:
+                lines.extend(
+                    textwrap.wrap(
+                        f"“{example}”",
+                        width=76,
+                        initial_indent="      ",
+                        subsequent_indent="      ",
+                    )
+                )
+    if entry.synonyms:
+        lines.append(" ")
+        lines.append("synonyms")
+        for group in entry.synonyms:
+            label = POS_LABELS.get(group.pos, group.pos)
+            prefix = f"{label}  " if label else ""
+            lines.extend(
+                textwrap.wrap(
+                    prefix + ", ".join(group.words),
+                    width=76,
+                    initial_indent="   ",
+                    subsequent_indent="      ",
+                )
+            )
+    if entry.origin:
+        lines.append(" ")
+        lines.append("origin")
+        lines.extend(
+            textwrap.wrap(
+                entry.origin, width=76, initial_indent="   ", subsequent_indent="   "
+            )
+        )
+    return lines
+
+
+def entry_text(entry):
+    lines = []
+    for pos, senses in grouped_senses(entry):
+        if lines:
+            lines.append("")
+        if pos:
+            lines.append(pos)
+        multiple = len(senses) > 1
+        for number, sense in enumerate(senses, start=1):
+            lines.append(f"{number}. {sense.text}" if multiple else sense.text)
+            for example in sense.examples:
+                lines.append(f"   “{example}”")
+    if entry.synonyms:
+        lines.append("")
+        lines.append("synonyms")
+        for group in entry.synonyms:
+            lines.append(", ".join(group.words))
+    if entry.origin:
+        lines.append("")
+        lines.append("origin")
+        lines.append(entry.origin)
+    return "\n".join(lines)
+
+
+def reverse_results(query, limit):
+    data = cached(
+        "reverse",
+        f"{query.lower()}|{limit}",
+        lambda: fetch_json(
+            DATAMUSE_URL, {"ml": query, "max": limit, "md": "p"}, timeout=12
+        ),
+    )
+    if not isinstance(data, list) or not data:
+        return []
+    top = (
+        max(
+            (item.get("score", 0) for item in data if isinstance(item, dict)), default=0
+        )
+        or 1
+    )
+    results = []
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        word = clean_text(item.get("word"))
+        if not word:
+            continue
+        score = int(round(100 * item.get("score", 0) / top))
+        label = next(
+            (
+                TAG_LABELS[tag]
+                for tag in item.get("tags") or []
+                if tag in TAG_LABELS and TAG_LABELS[tag]
+            ),
+            "",
+        )
+        results.append((word, score, label))
+    return results
+
+
+def run_rofi(
+    prompt,
+    rows,
+    message="",
+    allow_custom=False,
+    select=None,
+    theme=SEARCH_THEME,
+    filter_text=None,
+):
+    binary = rofi_path()
+    args = [
+        binary,
+        "-dmenu",
+        "-i",
+        "-p",
+        prompt,
+        "-location",
+        "2",
+        "-yoffset",
+        "30",
+        "-kb-mode-next",
+        "Shift+Right",
+        "-kb-custom-1",
+        "Alt+Return",
+        "-kb-custom-3",
+        "Control+Tab",
+        "-theme-str",
+        theme,
+    ]
+    override = os.environ.get("ROFI_DICT_THEME_STR")
+    if override:
+        args += ["-theme-str", override]
+    if not allow_custom:
+        args.append("-no-custom")
+    if message:
+        args += ["-mesg", message]
+    if filter_text:
+        args += ["-filter", filter_text]
+    if select:
+        args += ["-select", select]
+    data = "".join(row + "\n" for row in rows)
+    try:
+        result = subprocess.run(
+            args, input=data, text=True, capture_output=True, check=False
+        )
+    except OSError:
+        raise SystemExit("rofi-dict: could not start rofi")
+    return result.returncode, result.stdout.rstrip("\n")
+
+
+def copy_to_clipboard(text):
+    candidates = []
+    if os.environ.get("WAYLAND_DISPLAY") and shutil.which("wl-copy"):
+        candidates.append(["wl-copy"])
+    for command in (
+        ["xclip", "-selection", "clipboard"],
+        ["xsel", "--clipboard", "--input"],
+        ["wl-copy"],
+    ):
+        if shutil.which(command[0]) and command not in candidates:
+            candidates.append(command)
+    for command in candidates:
+        try:
+            subprocess.run(
+                command,
+                input=text,
+                text=True,
+                check=True,
+                timeout=5,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            return True
+        except (OSError, subprocess.SubprocessError):
+            continue
+    return False
+
+
+def notify(summary, body):
+    if not shutil.which("notify-send"):
+        return
+    detail = shorten(body, 240)
+    try:
+        subprocess.run(
+            ["notify-send", "-a", "Dictionary", "-t", "4000", summary, detail],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def selected_word():
+    commands = []
+    if os.environ.get("WAYLAND_DISPLAY"):
+        commands.append(["wl-paste", "--primary", "--no-newline"])
+    commands += [["xclip", "-o", "-selection", "primary"], ["xsel", "-o", "-p"]]
+    for command in commands:
+        if not shutil.which(command[0]):
+            continue
+        try:
+            result = subprocess.run(
+                command, text=True, capture_output=True, timeout=2, check=False
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        word = clean_text(result.stdout)
+        if re.fullmatch(r"[^\W\d_][\w'’-]*", word, re.UNICODE):
+            return word
+    return ""
+
+
+def show_message(text, title="dictionary"):
+    run_rofi(title, [text], message="Esc closes", theme=SEARCH_THEME)
+
+
+def report_error(error):
+    print(f"rofi-dict: {error}", file=sys.stderr)
+    show_message(str(error))
+
+
+def show_entry(entry, message):
+    lines = detail_lines(entry)
+    if not lines:
+        return None
+    copied = False
+    while True:
+        hint = message
+        if copied:
+            hint += "\nCopied the full entry"
+        code, _ = run_rofi(entry.word, lines, message=hint, theme=ENTRY_THEME)
+        if code == 1:
+            return None
+        if code == 12:
+            return SWITCH
+        if code == 0:
+            if copy_to_clipboard(entry_text(entry)):
+                notify(entry.word, "Full entry copied")
+                copied = True
+            else:
+                notify("Dictionary", "No clipboard tool found")
+            continue
+        return None
+
+
+def search_loop(query):
+    try:
+        entry = load_entry(query)
+    except Offline as error:
+        report_error(error)
+        return None
+    if entry is None or not entry.senses:
+        code, _ = run_rofi(
+            query,
+            [f"No definitions for “{query}”."],
+            message="Ctrl+Tab switches mode · Esc closes",
+            theme=SEARCH_THEME,
+        )
+        return SWITCH if code == 12 else None
+    return show_entry(entry, ENTRY_HINT)
+
+
+def reverse_loop(query, limit):
+    try:
+        results = reverse_results(query, limit)
+    except Offline as error:
+        report_error(error)
+        return None
+    if not results:
+        code, _ = run_rofi(
+            query,
+            [f"No words mean “{query}”."],
+            message="Ctrl+Tab switches mode · Esc closes",
+            theme=SEARCH_THEME,
+        )
+        return SWITCH if code == 12 else None
+    rows = []
+    actions = {}
+    for word, score, label in results:
+        display = f"{word}   ·   {score}%"
+        if label:
+            display += f"   ·   {label}"
+        while display in actions:
+            display += "\u200b"
+        rows.append(display)
+        actions[display] = word
+    selected = None
+    copied = ""
+    while True:
+        message = REVERSE_HINT
+        if copied:
+            message += "\nCopied: " + html.escape(copied, quote=False)
+        code, choice = run_rofi(
+            shorten(query, 28),
+            rows,
+            message=message,
+            select=selected,
+            theme=SEARCH_THEME,
+        )
+        if code == 1:
+            return None
+        if code == 12:
+            return SWITCH
+        if code == 10 and choice in actions:
+            word = actions[choice]
+            try:
+                entry = load_entry(word)
+            except Offline as error:
+                report_error(error)
+                return None
+            if entry:
+                outcome = show_entry(
+                    entry, "Enter copies the whole entry · Esc goes back"
+                )
+                if outcome == SWITCH:
+                    return SWITCH
+            else:
+                notify("Dictionary", f"No definitions for {word}")
+            continue
+        if code == 0 and choice in actions:
+            word = actions[choice]
+            if copy_to_clipboard(word):
+                notify("Dictionary", f"Copied “{word}”")
+                copied = word
+            else:
+                notify("Dictionary", "No clipboard tool found")
+            selected = choice
+            continue
+        return None
+
+
+def positive(value):
+    try:
+        return max(1, int(value))
+    except ValueError:
+        raise argparse.ArgumentTypeError("must be a number")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        prog="rofi-dict",
+        description="Look up words, or find words by meaning, in rofi.",
+        epilog="The full entry is shown; Enter copies it. Ctrl+Tab switches between word and reverse lookup. In reverse results, Alt+Return shows a word's entry.",
+    )
+    parser.add_argument(
+        "word", nargs="*", help="word or meaning; omit to type one in rofi"
+    )
+    parser.add_argument(
+        "-r", "--reverse", action="store_true", help="find words by their meaning"
+    )
+    parser.add_argument(
+        "-l",
+        "--limit",
+        type=positive,
+        default=30,
+        metavar="N",
+        help="most words a reverse lookup shows (default: 30)",
+    )
+    parser.add_argument(
+        "--no-selection",
+        action="store_true",
+        help="do not start from the primary selection",
+    )
+    parser.add_argument(
+        "--no-cache", action="store_true", help="ignore the cache on disk"
+    )
+    args = parser.parse_args(argv)
+
+    if args.no_cache:
+        os.environ["ROFI_DICT_NO_CACHE"] = "1"
+    if not rofi_path():
+        print("rofi-dict: rofi is not installed", file=sys.stderr)
+        return 1
+
+    mode = "reverse" if args.reverse else "search"
+    query = " ".join(args.word).strip()
+    if not query and mode == "search" and not args.no_selection:
+        query = selected_word()
+    prefill = ""
+
+    while True:
+        if not query:
+            reverse = mode == "reverse"
+            prompt = "describe a word" if reverse else "define a word"
+            message = (
+                "Ctrl+Tab switches to word lookup"
+                if reverse
+                else "Ctrl+Tab switches to reverse lookup"
+            )
+            code, typed = run_rofi(
+                prompt,
+                [],
+                message=message,
+                allow_custom=True,
+                theme=INPUT_THEME,
+                filter_text=prefill,
+            )
+            prefill = ""
+            if code == 12:
+                prefill = clean_text(typed)
+                mode = "search" if reverse else "reverse"
+                continue
+            if code != 0:
+                return 0
+            query = clean_text(typed)
+            if not query:
+                return 0
+        if mode == "reverse" and len(query) < 3:
+            show_message("Describe the word in at least 3 characters.")
+            query = ""
+            continue
+        outcome = (
+            reverse_loop(query, args.limit) if mode == "reverse" else search_loop(query)
+        )
+        if outcome == SWITCH:
+            prefill = query
+            query = ""
+            mode = "search" if mode == "reverse" else "reverse"
+            continue
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
