@@ -95,9 +95,7 @@ def fetch_json(url, params=None, timeout=12):
         url = url + "?" + urllib.parse.urlencode(params)
     request = urllib.request.Request(
         url,
-        headers={
-            "User-Agent": "rofi-dict/1.0 (raymarch dictionary extension for rofi)"
-        },
+        headers={"User-Agent": "dict/1.0"},
     )
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
@@ -374,7 +372,7 @@ def reverse_results(query, limit):
         word = clean_text(item.get("word"))
         if not word:
             continue
-        score = int(round(100 * item.get("score", 0) / top))
+        score = round(100 * item.get("score", 0) / top)
         label = next(
             (
                 TAG_LABELS[tag]
@@ -403,10 +401,6 @@ def run_rofi(
         "-i",
         "-p",
         prompt,
-        "-location",
-        "2",
-        "-yoffset",
-        "30",
         "-kb-mode-next",
         "Shift+Right",
         "-kb-custom-1",
@@ -629,7 +623,7 @@ def positive(value):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        prog="rofi-dict",
+        prog="dict",
         description="Look up words, or find words by meaning, in rofi.",
         epilog="The full entry is shown; Enter copies it. Ctrl+Tab switches between word and reverse lookup. In reverse results, Alt+Return shows a word's entry.",
     )
@@ -672,7 +666,7 @@ def main(argv=None):
     while True:
         if not query:
             reverse = mode == "reverse"
-            prompt = "describe a word" if reverse else "define a word"
+            prompt = "rdict" if reverse else "dict"
             message = (
                 "Ctrl+Tab switches to word lookup"
                 if reverse
