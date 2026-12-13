@@ -253,4 +253,4 @@ bindsym $mod+Shift+d exec --no-startup-id ~/.config/i3/scripts/laptop-setup.sh
 bindsym $mod+c exec --no-startup-id =
 
 # dictionary
-bindsym $mod+Shift+w exec --no-startup-id ~/.config/scripts/dict
+bindsym $mod+Shift+w exec --no-startup-id ~/.config/scripts/dict --no-selection
