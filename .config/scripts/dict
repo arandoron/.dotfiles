@@ -112,7 +112,7 @@ def cache_file(kind, key):
 
 
 def cached(kind, key, make):
-    if os.environ.get("ROFI_DICT_NO_CACHE") == "1":
+    if os.environ.get("DICT_NO_CACHE") == "1":
         return make()
     path = None
     try:
@@ -410,7 +410,7 @@ def run_rofi(
         "-scroll-method",
         "1",
     ]
-    override = os.environ.get("ROFI_DICT_THEME_STR")
+    override = os.environ.get("DICT_THEME_STR")
     if override:
         args += ["-theme-str", override]
     if not allow_custom:
@@ -427,7 +427,7 @@ def run_rofi(
             args, input=data, text=True, capture_output=True, check=False
         )
     except OSError:
-        raise SystemExit("rofi-dict: could not start rofi")
+        raise SystemExit("dict: could not start rofi")
     return result.returncode, result.stdout.rstrip("\n")
 
 
@@ -492,7 +492,7 @@ def show_message(text, title="dictionary"):
 
 
 def report_error(error):
-    print(f"rofi-dict: {error}", file=sys.stderr)
+    print(f"dict: {error}", file=sys.stderr)
     show_message(str(error))
 
 
@@ -644,9 +644,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     if args.no_cache:
-        os.environ["ROFI_DICT_NO_CACHE"] = "1"
+        os.environ["DICT_NO_CACHE"] = "1"
     if not rofi_path():
-        print("rofi-dict: rofi is not installed", file=sys.stderr)
+        print("dict: rofi is not installed", file=sys.stderr)
         return 1
 
     mode = "reverse" if args.reverse else "search"

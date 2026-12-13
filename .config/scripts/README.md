@@ -11,14 +11,14 @@ Utility scripts.
 Dictionary using `rofi` for definitions, synonyms and etymology, plus reverse lookup by meaning.
 
 Copying uses `xclip` or `xsel`; notifications use `notify-send`.
-Lookups use the [Free Dictionary API](https://dictionaryapi.dev/), [Datamuse](https://www.datamuse.com/api/) and [Wiktionary](https://en.wiktionary.org/api/), and are cached in `~/.cache/rofi-dict`.
+Lookups use the [Free Dictionary API](https://dictionaryapi.dev/), [Datamuse](https://www.datamuse.com/api/) and [Wiktionary](https://en.wiktionary.org/api/), and are cached in `~/.cache/dict`.
 
 Usage from the terminal:
 
 ```sh
-rofi-dict                 # type a word
-rofi-dict serendipity     # look one word directly
-rofi-dict --reverse       # describe a meaning, get word suggestions
+dict                  # type a word
+dict serendipity      # look one word directly
+dict --reverse        # describe a meaning, get word suggestions
 ```
 
 Usage inside `rofi`:
