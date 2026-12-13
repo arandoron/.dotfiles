@@ -10,23 +10,31 @@ Utility scripts.
 
 Dictionary using `rofi` for definitions, synonyms and etymology, plus reverse lookup by meaning.
 
-Requires `rofi` and `python3`. Copying uses `xclip`, `xsel` or `wl-copy`; notifications use `notify-send`.
+Copying uses `xclip`, `xsel` or `wl-copy`; notifications use `notify-send`.
 Lookups use the free Dictionary API, Datamuse and Wiktionary, and are cached in `~/.cache/rofi-dict`.
 
-```
+Usage from the terminal:
+
+```sh
 rofi-dict                 # type a word
-rofi-dict serendipity     # look one up directly
-rofi-dict --reverse       # describe a meaning, get words
+rofi-dict serendipity     # look one word directly
+rofi-dict --reverse       # describe a meaning, get word suggestions
 ```
 
-`Ctrl+Tab` switches between word and reverse lookup.
+Usage inside `rofi`:
 
-##### pomodoro
+- `Ctrl+Tab`: switch between word and reverse lookup
 
-[timer](https://github.com/caarlos0/timer) for displaying the timer with progress bar
+#### pomodoro
 
-##### tmux-sessionizer
+Pomodoro timer in the terminal.
 
-[fzf](https://github.com/junegunn/fzf)
-[fd](https://github.com/sharkdp/fd)
-[ripgrep](https://github.com/BurntSushi/ripgrep)
+- [timer](https://github.com/caarlos0/timer) for displaying the timer with progress bar
+
+#### tmux-sessionizer
+
+Select project using fzf and create new tmux session for this project.
+
+- [fzf](https://github.com/junegunn/fzf)
+- [fd](https://github.com/sharkdp/fd)
+- [ripgrep](https://github.com/BurntSushi/ripgrep)
