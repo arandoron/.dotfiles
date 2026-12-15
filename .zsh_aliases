@@ -12,3 +12,6 @@ alias br="pomodoro 'break'"
 
 # JBang
 alias j!=jbang
+
+# minikube
+alias kubectl="minikube kubectl --"
