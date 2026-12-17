@@ -26,6 +26,22 @@ return {
         },
       })
 
+      -- stop message spam when editing python files
+      -- solution: https://github.com/LazyVim/LazyVim/discussions/7207
+      table.insert(opts.routes, {
+        filter = {
+          event = "lsp",
+          kind = "progress",
+          any = {
+            { find = "pyright" },
+            { find = "basedpyright" },
+          },
+        },
+        opts = {
+          skip = true,
+        },
+      })
+
       -- class command line instead of pop-up
       opts.cmdline = {
         view = "cmdline",
